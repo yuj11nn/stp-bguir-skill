@@ -462,6 +462,12 @@ def check_table(t, cap, k, R):
             R.err('2.6.5', 'В конце заголовка графы точка не ставится', f'{cap}: {h}')
         if h and h[0].islower():
             R.err('2.6.5', 'Заголовок графы пишут с прописной буквы', f'{cap}: {h}')
+    left = {ci + 1 for r in t.rows[1:] for ci, c in enumerate(r.cells)
+            if ci and c._tc is not r.cells[0]._tc and c.text.strip()
+            and any(p.text.strip() and eff(p, 'alignment') not in (A.CENTER, A.RIGHT) for p in c.paragraphs)}
+    if left:
+        R.warn('2.6', f'Не по центру графы {", ".join(map(str, sorted(left)))}: в примерах СТП (рисунки 2.2–2.4) слева стоит '
+                      'только первая графа с наименованиями', cap)
     empty = arrows = bold = 0
     for ri, r in enumerate(t.rows):
         for c in r.cells:

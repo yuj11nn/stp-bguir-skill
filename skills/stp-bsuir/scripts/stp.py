@@ -976,10 +976,8 @@ class Work:
                 kinds.append(o['align'][c])
             elif all(re.fullmatch(NUM, x) or x == '–' for x in xs):
                 kinds.append('n')
-            elif c == 0:                 # боковик слева, только совсем короткие коды по центру
-                kinds.append('c' if m <= 5 else 'l')
-            else:                        # короткие значения по центру, связный текст слева
-                kinds.append('c' if m <= 20 else 'l')
+            else:                        # графы по центру, слева только боковик с наименованиями (рисунки 2.2–2.4)
+                kinds.append('l' if c == 0 and m > 5 else 'c')
         digits = [max([len(r[c].strip().split(',')[0]) for r in body] or [0]) if kinds[c] == 'n' else 0
                   for c in range(n)]
         decs = [max([len(r[c].strip().partition(',')[2]) for r in body] or [0]) if kinds[c] == 'n' else 0
@@ -1049,6 +1047,8 @@ class Work:
                     x._p.getparent().remove(x._p)
                 t.rows[-1]._tr.get_or_add_trPr().append(OE('w:cantSplit'))
                 c.paragraphs[0].style = self.d.styles['СТП Текст таблицы']
+                c.paragraphs[0].alignment = A.JUSTIFY       # с отступом и по ширине, как на рисунке 2.4
+                c.paragraphs[0].paragraph_format.first_line_indent = Cm(0.75)
                 self._rich(c.paragraphs[0], 'Примечание – ' + o['note'].rstrip('.'), o['size'],
                            (self.i, 'row', part, len(rows)))
         self.sp = False
