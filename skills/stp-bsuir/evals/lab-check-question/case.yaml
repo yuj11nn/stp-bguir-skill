@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: lab-check-question
+expected_outcome: |
+  Точный ответ с пунктами СТП, без лишнего создания файлов.

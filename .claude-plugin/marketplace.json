@@ -1,0 +1,12 @@
+{
+  "name": "stp-bsuir-skill",
+  "owner": { "name": "yuj11nn" },
+  "metadata": { "description": "Скилл для студенческих работ по СТП 01–2024 БГУИР" },
+  "plugins": [
+    {
+      "name": "stp-bsuir",
+      "source": "./",
+      "description": "Создание, оформление и проверка курсовых, дипломов и отчётов по СТП 01–2024 БГУИР"
+    }
+  ]
+}
