@@ -203,11 +203,14 @@ class Work:
         return self._add('defs', items=list(items))
 
     def table(self, key, caption, rows, widths=None, head=1, align=None, note=None, number_row=False, size=12,
-              width=TEXT_W):
+              width=TEXT_W, vertical=(), double=0, close=False):
         """Таблица (2.6). rows[0:head] – головка; «<» – слить с ячейкой слева, «^» – с ячейкой сверху.
 
         Строка из одного элемента – подзаголовок на всю ширину. align – строка по столбцам: l, c, n (числа, разряды
         друг под другом). number_row – на следующих страницах вместо головки строка с номерами граф.
+        vertical – номера граф с заголовком вдоль столбца, снизу вверх (2.6.5, рисунок 2.3).
+        double – после какой графы двойная линия: узкая таблица в две части (2.6.8, рисунок 2.5).
+        close – провести нижнюю линию там, где таблица прервана концом страницы (по умолчанию её нет, 2.6.4).
         """
         n = max(len(r) for r in rows)
         rows = [list(map(str, r)) for r in rows]
@@ -217,7 +220,8 @@ class Work:
         if number_row:
             rows.insert(head, [str(i + 1) for i in range(n)])
         return self._add('table', key=key, caption=caption, rows=rows, widths=widths, head=head, align=align,
-                         note=note, nrow=number_row, size=size, width=width, cols=n)
+                         note=note, nrow=number_row, size=size, width=width, cols=n,
+                         vertical=set(vertical), double=double, close=close)
 
     def figure(self, key, caption, path, width=150, legend=None, height=None):
         """Рисунок (2.5). legend – пояснения между рисунком и подписью: «1 – датчик; 2 – усилитель»."""
@@ -948,19 +952,54 @@ class Work:
             if abs(s - o['width']) > 1:
                 raise ValueError(f'Таблица {o["key"]}: ширины столбцов дают {s} мм, а нужно {o["width"]}')
             return list(o['widths'])
-        rows = [r for r in o['rows'] if len(r) > 1]
         plain = lambda s: re.sub(r'[${}\\]', '', s)
         mn, want = [], []
         for c in range(o['cols']):
-            xs = [plain(r[c]) for r in rows if r[c] not in ('<', '^')] or ['']
+            xs = [plain(r[c]) for j, r in enumerate(o['rows']) if len(r) > 1 and r[c] not in ('<', '^')
+                  and not (j < o['head'] and (c + 1 in o['vertical'] or (r + [''])[c + 1] == '<'))] or ['']
             word = max(len(w) for x in xs for w in re.split(r'[\s-]', x))
-            mn.append(min(60, max(12, word * 2.3 + 4)))
+            mn.append(min(60, max(14 if c + 1 in o['vertical'] else 12, word * 2.3 + 4)))
             want.append(max(mn[-1], (sum(len(x) ** 1.5 for x in xs) / len(xs)) ** (1 / 1.5) * 2.1 + 4))
         free = o['width'] - sum(mn)
         if free < 0:
             return [x * o['width'] / sum(mn) for x in mn]
         ex = [w - m + .01 for w, m in zip(want, mn)]
         return [m + free * e / sum(ex) for m, e in zip(mn, ex)]
+
+    @staticmethod
+    def _edge(c, **kw):
+        """Линии ячейки: bottom='nil', right='double'."""
+        pr = c._tc.get_or_add_tcPr()
+        b = pr.find(qn('w:tcBorders'))
+        if b is None:
+            b = OE('w:tcBorders')
+            nxt = [x for x in pr if x.tag in [qn('w:' + t) for t in ('shd', 'noWrap', 'tcMar', 'textDirection', 'vAlign')]]
+            nxt[0].addprevious(b) if nxt else pr.append(b)
+        for side in ('left', 'bottom', 'right'):        # порядок задан схемой
+            if side in kw:
+                e = OE('w:' + side)
+                e.set(qn('w:val'), kw[side])
+                if kw[side] != 'nil':
+                    e.set(qn('w:sz'), '4')
+                    e.set(qn('w:space'), '0')
+                    e.set(qn('w:color'), '000000')
+                b.append(e)
+
+    @staticmethod
+    def _rise(txt, w, size):
+        """Высота (мм), в которую заголовок вдоль столбца шириной w помещается без переносов в словах."""
+        k, ch = max(1, int((w - 2) / (size * .42))), size * .2
+        words = txt.split()
+        h = max(map(len, words))
+        while True:
+            n, cur = 1, 0
+            for x in words:
+                if cur and cur + 1 + len(x) > h:
+                    n, cur = n + 1, 0
+                cur += len(x) + (1 if cur else 0)
+            if n <= k:
+                return h * ch + 4
+            h += 1
 
     def _op_table(self, o):
         NUM = r'[−–±+]?\d[\d\u00a0 ]*(,\d+)?'
@@ -1003,7 +1042,7 @@ class Work:
             idx = top + list(range(a, b))
             last = part == len(cuts) - 2
             t = self._tbl(len(idx) + (1 if o['note'] and last else 0), ws, True, (70, 57, 20))
-            grid = [[c for c in r.cells] for r in t.rows]
+            grid, rise = [[c for c in r.cells] for r in t.rows], {}
             for ri, src in enumerate(idx):
                 tr = t.rows[ri]._tr.get_or_add_trPr()
                 tr.append(OE('w:cantSplit'))
@@ -1027,6 +1066,11 @@ class Work:
                         for x in c.paragraphs[1:]:
                             x._p.getparent().remove(x._p)
                     c.vertical_alignment = VA.CENTER
+                    if ci + 1 in o['vertical'] and src < h and c2 == ci:
+                        e = OE('w:textDirection')
+                        e.set(qn('w:val'), 'btLr')
+                        c._tc.tcPr.find(qn('w:vAlign')).addprevious(e)
+                        rise[r2] = max(rise.get(r2, 0), self._rise(txt, ws[ci], o['size']) - 6 * (r2 - ri))
                     q = c.paragraphs[0]
                     q.style = self.d.styles['СТП Текст таблицы']
                     isnum = kinds[ci] == 'n' and ri >= len(top) and txt.strip() != '–'
@@ -1041,6 +1085,17 @@ class Work:
                         q.alignment = A.CENTER
                     if ri < len(top):
                         q.paragraph_format.keep_with_next = True
+            for ri, x in rise.items():
+                t.rows[ri].height = Mm(x)
+            for r in t.rows:
+                for ci, tc in enumerate(r.cells):
+                    if o['double'] and ci + 1 == o['double']:
+                        self._edge(tc, right='double')
+                    elif o['double'] and ci == o['double']:
+                        self._edge(tc, left='double')
+            if not last and not o['close']:
+                for tc in t.rows[-1].cells:
+                    self._edge(tc, bottom='nil')
             if o['note'] and last:
                 c = grid[-1][0].merge(grid[-1][-1])
                 for x in c.paragraphs[1:]:

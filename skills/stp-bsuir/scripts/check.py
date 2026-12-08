@@ -329,7 +329,7 @@ def check_docx(path, R):
                 if x and y and x[1] == y[1] == m[1] and int(x[2]) <= int(m[2]) <= int(y[2]):
                     return i
         return None
-    last = {}
+    last, heads = {}, {}
     for i in range(start, end):
         t, k = T[i], kinds[i]
         if k in ('capf', 'capt') and not t.startswith('Продолжение'):
@@ -370,6 +370,14 @@ def check_docx(path, R):
             if i and not blank(b[i - 1]) and not brk(b[i]):
                 R.err('2.6.3', 'Перед названием таблицы нет пустой строки', t)
         if k == 'tbl':
+            m = re.match(r'(Продолжение таблицы|Таблица)\s+([А-Я\d.]+\d)', T[i - 1] if i else '')
+            if m:
+                h = [[re.sub(r'\s+', ' ', c.text.strip()) for c in r.cells] for r in b[i].rows[:4]]
+                if m[1] == 'Таблица':
+                    heads[m[2]] = h
+                elif m[2] in heads and h[0] != heads[m[2]][0] and not (
+                        h[0] == [str(x + 1) for x in range(len(h[0]))] and h[0] in heads[m[2]]):
+                    R.err('2.6.4', 'В продолжении должна быть та же головка или номера граф, которые есть и в первой части', T[i - 1])
             check_table(b[i], T[i - 1] if i else '', kinds.get(i - 1), R)
             n = b[i + 1] if i + 1 < end else None
             if n is not None and not blank(n) and not brk(n) and kinds[i + 1] not in ('h1', 'h0'):
@@ -460,14 +468,24 @@ def check_table(t, cap, k, R):
     for h in head:
         if h.endswith('.') and not re.search(r'(шт|руб|ед|мин|др|вкл|включ)\.$', h):
             R.err('2.6.5', 'В конце заголовка графы точка не ставится', f'{cap}: {h}')
-        if h and h[0].islower():
+        if re.match(r'[а-яё]{2}', h):         # «t, мин» и «h(t)» – обозначения, они есть и в СТП (рисунок 2.5)
             R.err('2.6.5', 'Заголовок графы пишут с прописной буквы', f'{cap}: {h}')
     left = {ci + 1 for r in t.rows[1:] for ci, c in enumerate(r.cells)
             if ci and c._tc is not r.cells[0]._tc and c.text.strip()
+            and len(c.text.strip()) <= 20
             and any(p.text.strip() and eff(p, 'alignment') not in (A.CENTER, A.RIGHT) for p in c.paragraphs)}
     if left:
-        R.warn('2.6', f'Не по центру графы {", ".join(map(str, sorted(left)))}: в примерах СТП (рисунки 2.2–2.4) слева стоит '
-                      'только первая графа с наименованиями', cap)
+        R.warn('2.6', f'Короткие значения не по центру, графы {", ".join(map(str, sorted(left)))}: в примерах СТП '
+                      '(рисунки 2.2–2.4) слева стоит только первая графа с наименованиями', cap)
+    same = not any(re.match(r'\d+ |.*, \S+$', r.cells[0].text.strip()) for r in t.rows[1:])
+    for ci in range(1, len(t.columns)) if same else ():
+        xs = [r.cells[ci].text for r in t.rows[1:] if len(r.cells) > ci]
+        ok = [x for x in xs if re.fullmatch(r'[−–]?\d[\d\s]*(,\d+)?', x.strip())]
+        if len(ok) > 1 and len(ok) == len(xs):
+            # сколько места до запятой: цифра = 2 неразрывных пробела
+            pre = {sum(1 if z.isspace() else 2 for z in x.partition(',')[0]) for x in ok}
+            if len(pre) > 1 and all(eff(r.cells[ci].paragraphs[0], 'alignment') == A.CENTER for r in t.rows[1:]):
+                R.warn('2.6.9', f'Графа {ci + 1}: разряды чисел не друг под другом (нужно для значений одной величины)', cap)
     empty = arrows = bold = 0
     for ri, r in enumerate(t.rows):
         for c in r.cells:
